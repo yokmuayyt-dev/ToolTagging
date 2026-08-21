@@ -1,0 +1,1813 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบมาร์กแบบแปลนและถอดแบบ BOM (Structural Tagging & BOM)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- PDF.js for rendering PDF blueprints -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <!-- SheetJS for exporting Excel files -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <!-- Google Fonts: Prompt -->
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Prompt', sans-serif;
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        /* Viewport Canvas positioning */
+        #canvas-wrapper {
+            user-select: none;
+            touch-action: none;
+            overflow: hidden;
+            position: relative;
+        }
+        #canvas-container {
+            transform-origin: 0 0;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+        /* Custom reticle/crosshair styling for marking mode */
+        .mode-marking {
+            cursor: crosshair !important;
+        }
+        /* Toast Notification Styling */
+        .toast-enter {
+            transform: translateY(100%);
+            opacity: 0;
+        }
+        .toast-enter-active {
+            transform: translateY(0);
+            opacity: 1;
+            transition: all 0.3s ease-out;
+        }
+        /* Print Stylesheet */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #print-area, #print-area * {
+                visibility: visible;
+            }
+            #print-area {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+            }
+            .no-print {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 h-screen flex flex-col overflow-hidden">
+
+    <!-- Top Navigation Bar -->
+    <header class="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between shadow-md z-30 no-print">
+        <div class="flex items-center space-x-3">
+            <div class="bg-blue-600 text-white p-2 rounded-lg font-bold flex items-center justify-center w-9 h-9">
+                <i class="fa-solid fa-drafting-compass"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-base leading-tight">ระบบมาร์กแบบแปลนและจัดทำ BOM</h1>
+                <div class="flex items-center gap-2">
+                    <p class="text-xs text-slate-400">Structural Take-off & Quantity Tagging Tool</p>
+                    <span id="auto-save-status" class="text-[10px] bg-emerald-950 text-emerald-400 px-2 py-0.5 rounded-full border border-emerald-800/50 flex items-center gap-1">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                        <span id="auto-save-text">บันทึกแล้ว</span>
+                    </span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Document / Project Controls -->
+        <div class="flex items-center space-x-2">
+            <!-- Project File (.json) Controls -->
+            <button id="btn-save-project" class="bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium py-1.5 px-3 rounded-lg transition flex items-center gap-1.5 shadow-sm" title="บันทึกข้อมูลโครงการทั้งหมดลงไฟล์ .json">
+                <i class="fa-solid fa-floppy-disk"></i>
+                <span>บันทึกโครงการ (.json)</span>
+            </button>
+            <label class="bg-slate-700 hover:bg-slate-600 text-white text-xs font-medium py-1.5 px-3 rounded-lg cursor-pointer transition flex items-center gap-1.5 shadow-sm" title="นำเข้าไฟล์โครงการ .json เพื่อทำงานต่อ">
+                <i class="fa-solid fa-folder-open"></i>
+                <span>เปิดโครงการ (.json)</span>
+                <input type="file" id="project-file-input" accept=".json" class="hidden">
+            </label>
+
+            <div class="h-5 w-px bg-slate-700 mx-1"></div>
+
+            <!-- PDF/Image Upload Controls -->
+            <label class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium py-1.5 px-3 rounded-lg cursor-pointer transition flex items-center gap-2 shadow-sm">
+                <i class="fa-solid fa-file-pdf"></i>
+                <span>เปิดแปลน (PDF/รูป)</span>
+                <input type="file" id="file-input" accept="application/pdf,image/*" class="hidden">
+            </label>
+
+            <div id="page-controls" class="hidden flex items-center bg-slate-800 rounded-lg p-1 text-xs border border-slate-700">
+                <button id="btn-prev-page" class="px-2 py-1 hover:bg-slate-700 rounded text-slate-300 disabled:opacity-40" title="หน้าก่อนหน้า">
+                    <i class="fa-solid fa-chevron-left"></i>
+                </button>
+                <span class="px-2 text-slate-300">หน้า <span id="current-page">1</span> / <span id="total-pages">1</span></span>
+                <button id="btn-next-page" class="px-2 py-1 hover:bg-slate-700 rounded text-slate-300 disabled:opacity-40" title="หน้าถัดไป">
+                    <i class="fa-solid fa-chevron-right"></i>
+                </button>
+            </div>
+
+            <div class="h-5 w-px bg-slate-700 mx-1"></div>
+
+            <!-- Zoom & Pan Viewport Controls -->
+            <div class="flex items-center bg-slate-800 rounded-lg p-1 text-xs border border-slate-700">
+                <button id="btn-zoom-out" class="px-2 py-1 hover:bg-slate-700 rounded text-slate-300" title="ย่อ (Zoom Out)">
+                    <i class="fa-solid fa-minus"></i>
+                </button>
+                <span id="zoom-level" class="px-2 font-mono text-slate-300 w-12 text-center">100%</span>
+                <button id="btn-zoom-in" class="px-2 py-1 hover:bg-slate-700 rounded text-slate-300" title="ขยาย (Zoom In)">
+                    <i class="fa-solid fa-plus"></i>
+                </button>
+                <button id="btn-zoom-fit" class="px-2 py-1 hover:bg-slate-700 rounded text-slate-300 ml-1 border-l border-slate-700" title="พอดีหน้าจอ (Fit Screen)">
+                    <i class="fa-solid fa-expand"></i>
+                </button>
+                <button id="btn-zoom-reset" class="px-2 py-1 hover:bg-slate-700 rounded text-slate-300" title="ขนาดจริง (100%)">
+                    <i class="fa-solid fa-rotate-left"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Export Actions -->
+        <div class="flex items-center space-x-2">
+            <button id="btn-export-excel" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium py-1.5 px-3 rounded-lg transition flex items-center gap-1.5 shadow-sm">
+                <i class="fa-solid fa-file-excel"></i>
+                <span>ส่งออก Excel</span>
+            </button>
+            <button id="btn-export-pdf" class="bg-purple-600 hover:bg-purple-700 text-white text-xs font-medium py-1.5 px-3 rounded-lg transition flex items-center gap-1.5 shadow-sm">
+                <i class="fa-solid fa-print"></i>
+                <span>พิมพ์ / พิมพ์ PDF</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Workspace Container -->
+    <div class="flex-1 flex overflow-hidden">
+
+        <!-- Left Sidebar: Tools & Preset Templates -->
+        <aside class="w-80 bg-white border-r border-slate-200 flex flex-col z-20 shadow-sm no-print">
+            <!-- Section 1: Active Drawing Tool Selection -->
+            <div class="p-3 border-b border-slate-200 bg-slate-50">
+                <h2 class="text-xs font-bold uppercase text-slate-500 tracking-wider mb-2 flex items-center gap-1.5">
+                    <i class="fa-solid fa-toolbox"></i> เครื่องมือมาร์ก (Drawing Mode)
+                </h2>
+                <div class="grid grid-cols-6 gap-1">
+                    <button data-tool="select" class="tool-btn active bg-blue-50 border-blue-500 text-blue-700 flex flex-col items-center justify-center p-1 rounded-lg border text-[10px] font-medium hover:bg-slate-100 transition" title="เลือก/ย้ายวัตถุ">
+                        <i class="fa-solid fa-hand-pointer text-xs mb-1"></i>
+                        <span>เลือก/ย้าย</span>
+                    </button>
+                    <button data-tool="pan" class="tool-btn bg-white border-slate-200 text-slate-700 flex flex-col items-center justify-center p-1 rounded-lg border text-[10px] font-medium hover:bg-slate-100 transition" title="เลื่อนมุมมอง (Pan)">
+                        <i class="fa-solid fa-up-down-left-right text-xs mb-1"></i>
+                        <span>เลื่อน</span>
+                    </button>
+                    <button data-tool="circle" class="tool-btn bg-white border-slate-200 text-slate-700 flex flex-col items-center justify-center p-1 rounded-lg border text-[10px] font-medium hover:bg-slate-100 transition" title="มาร์กรูปวงกลม">
+                        <i class="fa-regular fa-circle text-xs mb-1"></i>
+                        <span>วงกลม</span>
+                    </button>
+                    <button data-tool="rectangle" class="tool-btn bg-white border-slate-200 text-slate-700 flex flex-col items-center justify-center p-1 rounded-lg border text-[10px] font-medium hover:bg-slate-100 transition" title="มาร์กสี่เหลี่ยม (คำนวณพื้นที่ WxL)">
+                        <i class="fa-regular fa-square text-xs mb-1"></i>
+                        <span>สี่เหลี่ยม</span>
+                    </button>
+                    <button data-tool="line" class="tool-btn bg-white border-slate-200 text-slate-700 flex flex-col items-center justify-center p-1 rounded-lg border text-[10px] font-medium hover:bg-slate-100 transition" title="มาร์กเส้นตรง (คำนวณพื้นที่ผนัง LxH)">
+                        <i class="fa-solid fa-slash text-xs mb-1"></i>
+                        <span>เส้นตรง</span>
+                    </button>
+                    <button data-tool="scale" class="tool-btn bg-white border-slate-200 text-amber-700 flex flex-col items-center justify-center p-1 rounded-lg border text-[10px] font-medium hover:bg-slate-100 transition" title="วัดอ้างอิงตั้งสเกล 1:1">
+                        <i class="fa-solid fa-ruler-combined text-xs mb-1"></i>
+                        <span>ตั้งสเกล</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Section 2: Active Tag Settings -->
+            <div class="p-3 border-b border-slate-200 space-y-3">
+                <div class="flex justify-between items-center">
+                    <h2 class="text-xs font-bold uppercase text-slate-500 tracking-wider flex items-center gap-1.5">
+                        <i class="fa-solid fa-sliders"></i> ตั้งค่าแท๊กปัจจุบัน
+                    </h2>
+                    <span id="active-tag-preview" class="inline-block w-4 h-4 rounded-full border border-slate-300 shadow-sm" style="background-color: #ef4444;"></span>
+                </div>
+
+                <!-- Auto Scale Calculation Toggle Switch -->
+                <div class="flex items-center justify-between bg-blue-50/70 p-2 rounded-lg border border-blue-200">
+                    <div class="text-[11px] text-blue-900 font-medium flex items-center gap-1.5">
+                        <i class="fa-solid fa-calculator text-blue-600"></i>
+                        <span>คำนวณพื้นที่จากสเกลลากวาด:</span>
+                    </div>
+                    <label class="inline-flex items-center cursor-pointer text-xs">
+                        <input type="checkbox" id="auto-calc-toggle" class="sr-only peer" checked>
+                        <div class="w-8 h-4 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-blue-600 relative"></div>
+                    </label>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-xs text-slate-600 mb-1">รหัสแท๊ก (Tag Name)</label>
+                        <input type="text" id="tag-name-input" value="F1" placeholder="เช่น F1, C1" class="w-full text-xs border border-slate-300 rounded px-2.5 py-1.5 font-bold focus:outline-none focus:border-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-600 mb-1">สีมาร์ก (Color)</label>
+                        <div class="flex items-center gap-1">
+                            <input type="color" id="tag-color-input" value="#ef4444" class="w-8 h-7 p-0 border-0 rounded cursor-pointer">
+                            <input type="text" id="tag-color-hex" value="#ef4444" class="w-full text-xs font-mono border border-slate-300 rounded px-2 py-1.5 uppercase">
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex justify-between items-center mb-1">
+                        <label class="block text-xs text-slate-600">ขนาดระบุในแบบ (กว้าง x ยาว x สูง/ลึก)</label>
+                        <span id="scale-info-badge" class="text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 font-mono">1m = 100px</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1">
+                        <input type="text" id="dim-w-input" value="1.00" placeholder="กว้าง" class="text-xs border border-slate-300 rounded px-2 py-1 text-center font-mono">
+                        <input type="text" id="dim-l-input" value="1.00" placeholder="ยาว" class="text-xs border border-slate-300 rounded px-2 py-1 text-center font-mono">
+                        <input type="text" id="dim-h-input" value="0.50" placeholder="สูง/ลึก" class="text-xs border border-slate-300 rounded px-2 py-1 text-center font-mono">
+                    </div>
+                    <p id="dim-calc-hint" class="text-[10px] text-blue-600 font-medium mt-1">* ขนาด กว้าง x ยาว จะถูกคำนวณอัตโนมัติจากการลากรูปทรง</p>
+                </div>
+            </div>
+
+            <!-- Section 3: Tag Presets / Shortcuts -->
+            <div class="flex-1 flex flex-col min-h-0 p-3">
+                <div class="flex justify-between items-center mb-2">
+                    <h2 class="text-xs font-bold uppercase text-slate-500 tracking-wider flex items-center gap-1.5">
+                        <i class="fa-solid fa-bookmark"></i> แม่แบบแท๊กปุ่มลัด (Presets)
+                    </h2>
+                    <button id="btn-add-preset" class="text-xs bg-blue-50 text-blue-600 hover:bg-blue-100 px-2 py-0.5 rounded font-medium transition flex items-center gap-1">
+                        <i class="fa-solid fa-plus text-[10px]"></i> เพิ่มแม่แบบ
+                    </button>
+                </div>
+
+                <!-- Presets Container List -->
+                <div id="presets-list" class="flex-1 overflow-y-auto space-y-1.5 pr-1">
+                    <!-- Dynamic Presets inserted here -->
+                </div>
+            </div>
+        </aside>
+
+        <!-- Center Canvas Viewport -->
+        <main id="main-viewport" class="flex-1 bg-slate-800 relative overflow-hidden flex items-center justify-center p-0">
+            <!-- Empty state loader overlay -->
+            <div id="empty-state" class="absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-100 text-slate-500 p-6 text-center">
+                <div class="w-16 h-16 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center text-2xl mb-4 shadow-sm">
+                    <i class="fa-solid fa-cloud-arrow-up"></i>
+                </div>
+                <h3 class="text-base font-bold text-slate-800 mb-1">ยังไม่มีแบบแปลน</h3>
+                <p class="text-xs text-slate-500 max-w-sm mb-4">อัปโหลดไฟล์แบบแปลน PDF, รูปภาพ หรือเปิดไฟล์โครงการ (.json) ที่เคยบันทึกไว้</p>
+                <div class="flex gap-2">
+                    <label class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium py-2 px-4 rounded-lg cursor-pointer transition shadow-sm inline-flex items-center gap-2">
+                        <i class="fa-solid fa-folder-open"></i>
+                        <span>เลือกไฟล์แปลน (PDF/รูป)</span>
+                        <input type="file" id="empty-file-input" accept="application/pdf,image/*" class="hidden">
+                    </label>
+                    <label class="bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium py-2 px-4 rounded-lg cursor-pointer transition shadow-sm inline-flex items-center gap-2">
+                        <i class="fa-solid fa-box-archive"></i>
+                        <span>เปิดโครงการ (.json)</span>
+                        <input type="file" id="empty-project-input" accept=".json" class="hidden">
+                    </label>
+                </div>
+            </div>
+
+            <!-- Canvas Wrapper with Custom Matrix Pan & Zoom -->
+            <div id="canvas-wrapper" class="w-full h-full cursor-crosshair">
+                <div id="canvas-container" class="shadow-2xl bg-white">
+                    <!-- Background Plan Canvas (PDF/Image) -->
+                    <canvas id="pdf-canvas" class="block"></canvas>
+                    <!-- Marker Interactive Overlay Canvas -->
+                    <canvas id="marker-canvas" class="absolute top-0 left-0 w-full h-full"></canvas>
+                </div>
+            </div>
+
+            <!-- Floating Info Bar for Cursor Coordinates & Tool status -->
+            <div class="absolute bottom-3 left-3 bg-slate-900/90 backdrop-blur text-white text-[11px] px-3 py-1.5 rounded-full shadow-lg pointer-events-none flex items-center gap-3 z-10 border border-slate-700">
+                <span id="tool-status"><i class="fa-solid fa-hand-pointer text-blue-400"></i> โหมด: เลือก/ย้ายวัตถุ</span>
+                <span class="text-slate-600">|</span>
+                <span>สเกล: <strong id="status-scale-text" class="text-emerald-400 font-mono">1 m = 100 px</strong></span>
+                <span class="text-slate-600">|</span>
+                <span>จำนวนมาร์กบนหน้านี้: <strong id="page-mark-count" class="text-yellow-400">0</strong> จุด</span>
+                <span class="text-slate-600">|</span>
+                <span class="text-slate-400"><i class="fa-regular fa-lightbulb text-amber-400"></i> หมุนลูกกลิ้งเพื่อซูมตรงเมาส์ / คลิกเมาส์กลางลากเพื่อเลื่อน</span>
+            </div>
+        </main>
+
+        <!-- Right Sidebar: Live BOM Summary Table & Placed Items -->
+        <aside class="w-96 bg-white border-l border-slate-200 flex flex-col z-20 shadow-sm no-print">
+            <div class="p-3 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
+                <div>
+                    <h2 class="text-xs font-bold uppercase text-slate-700 tracking-wider flex items-center gap-1.5">
+                        <i class="fa-solid fa-list-check text-blue-600"></i> ตารางสรุปรายการ BOM
+                    </h2>
+                    <p class="text-[11px] text-slate-500">สรุปจำนวนและขนาดแยกรหัสแท๊ก</p>
+                </div>
+                <button id="btn-clear-all" class="text-xs text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 px-2 py-1 rounded transition" title="ลบมาร์กทั้งหมด">
+                    <i class="fa-solid fa-trash-can"></i> ล้างทั้งหมด
+                </button>
+            </div>
+
+            <!-- Summary Table Content -->
+            <div class="flex-1 overflow-y-auto p-3">
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-200 text-slate-500 text-[11px]">
+                            <th class="py-2 font-semibold">แท๊ก</th>
+                            <th class="py-2 font-semibold">รูปทรง</th>
+                            <th class="py-2 font-semibold">ขนาด (กxยxส)</th>
+                            <th class="py-2 font-semibold text-right">พื้นที่รวม (m²)</th>
+                            <th class="py-2 font-semibold text-right">จำนวน</th>
+                        </tr>
+                    </thead>
+                    <tbody id="bom-table-body" class="divide-y divide-slate-100">
+                        <!-- Dynamic Summary Rows -->
+                    </tbody>
+                    <tfoot id="bom-table-foot" class="border-t-2 border-slate-200 font-bold text-slate-800 text-[11px]">
+                        <tr>
+                            <td colspan="3" class="py-1.5">รวมพื้นที่สี่เหลี่ยมทั้งหมด</td>
+                            <td id="total-bom-rect-area" class="py-1.5 text-right text-emerald-600 font-mono">0.00 m²</td>
+                            <td></td>
+                        </tr>
+                        <tr>
+                            <td colspan="3" class="py-1.5">รวมพื้นที่ผนัง/เส้นตรงทั้งหมด</td>
+                            <td id="total-bom-line-area" class="py-1.5 text-right text-purple-600 font-mono">0.00 m²</td>
+                            <td></td>
+                        </tr>
+                        <tr class="border-t border-slate-200">
+                            <td colspan="4" class="py-2">รวมจำนวนมาร์กทั้งหมด</td>
+                            <td id="total-bom-count" class="py-2 text-right text-blue-600 text-sm">0</td>
+                        </tr>
+                    </tfoot>
+                </table>
+
+                <div id="bom-empty-msg" class="py-8 text-center text-slate-400 text-xs">
+                    <i class="fa-solid fa-inbox text-2xl mb-2 text-slate-300 block"></i>
+                    ยังไม่มีข้อมูลมาร์กบนแบบแปลน
+                </div>
+            </div>
+
+            <!-- Detailed Placed Tag Log list -->
+            <div class="border-t border-slate-200 p-3 bg-slate-50 max-h-56 flex flex-col">
+                <h3 class="text-xs font-bold text-slate-600 mb-1.5 flex justify-between items-center">
+                    <span><i class="fa-solid fa-layer-group"></i> รายการมาร์กทั้งหมด (<span id="total-items-count">0</span>)</span>
+                </h3>
+                <div id="placed-tags-list" class="flex-1 overflow-y-auto space-y-1 text-xs pr-1">
+                    <!-- List of placed items with delete option -->
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <!-- Custom Modal Dialog (Prompt / Confirm fallback replacing alert/confirm) -->
+    <div id="custom-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-5 space-y-4">
+            <div class="flex items-center gap-3">
+                <div id="modal-icon" class="w-10 h-10 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-lg shrink-0">
+                    <i class="fa-solid fa-circle-info"></i>
+                </div>
+                <div>
+                    <h3 id="modal-title" class="font-bold text-slate-800 text-sm">แจ้งเตือน</h3>
+                    <p id="modal-message" class="text-xs text-slate-500 mt-0.5">รายละเอียดข้อความ...</p>
+                </div>
+            </div>
+            <div id="modal-input-container" class="hidden">
+                <input type="text" id="modal-input" class="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500" placeholder="กรอกข้อมูล...">
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+                <button id="modal-btn-cancel" class="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100 text-xs font-medium transition hidden">ยกเลิก</button>
+                <button id="modal-btn-confirm" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition">ตกลง</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Print Preview Modal -->
+    <div id="print-modal" class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 hidden flex flex-col items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <div class="px-6 py-4 bg-slate-900 text-white flex justify-between items-center">
+                <h3 class="font-bold text-sm flex items-center gap-2">
+                    <i class="fa-solid fa-print text-purple-400"></i> ตัวอย่างเอกสารรายงาน PDF (Print Preview)
+                </h3>
+                <div class="flex items-center gap-2">
+                    <button id="btn-do-print" class="bg-purple-600 hover:bg-purple-700 text-white text-xs px-3 py-1.5 rounded-lg transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-print"></i> พิมพ์เอกสาร
+                    </button>
+                    <button id="btn-close-print-modal" class="text-slate-400 hover:text-white px-2 py-1 rounded">
+                        <i class="fa-solid fa-xmark text-lg"></i>
+                    </button>
+                </div>
+            </div>
+            <div id="print-modal-content" class="flex-1 overflow-y-auto p-6 bg-slate-50">
+                <div id="print-area" class="bg-white p-8 rounded shadow border border-slate-200 max-w-3xl mx-auto text-slate-900">
+                    <div class="border-b-2 border-slate-800 pb-4 mb-6 flex justify-between items-end">
+                        <div>
+                            <h1 class="text-xl font-bold text-slate-900">เอกสารสรุปรายการถอดแบบ (BOM Report)</h1>
+                            <p class="text-xs text-slate-600">รายการมาร์กแบบแปลนโครงสร้าง</p>
+                        </div>
+                        <div class="text-right text-[11px] text-slate-500">
+                            <p>วันที่: <span id="print-date"></span></p>
+                            <p>ไฟล์แบบ: <span id="print-filename">-</span></p>
+                        </div>
+                    </div>
+
+                    <div class="mb-6 border border-slate-300 rounded p-2 text-center bg-slate-50">
+                        <h2 class="text-xs font-bold text-slate-500 mb-2 uppercase">ภาพมาร์กแบบแปลน (Plan Overlay)</h2>
+                        <img id="print-canvas-img" class="max-w-full h-auto mx-auto border border-slate-200 rounded shadow-sm" alt="Marked Plan">
+                    </div>
+
+                    <h2 class="text-sm font-bold text-slate-800 mb-2">ตารางสรุปรายการปริมาณและพื้นที่ (Summary BOM Table)</h2>
+                    <table class="w-full text-left text-xs border-collapse mb-4 border border-slate-300">
+                        <thead>
+                            <tr class="bg-slate-100 border-b border-slate-300 text-slate-700">
+                                <th class="p-2 border-r border-slate-300 font-bold">#</th>
+                                <th class="p-2 border-r border-slate-300 font-bold">แท๊ก</th>
+                                <th class="p-2 border-r border-slate-300 font-bold">รูปทรง</th>
+                                <th class="p-2 border-r border-slate-300 font-bold">ขนาด (กxยxส)</th>
+                                <th class="p-2 border-r border-slate-300 font-bold text-right">พื้นที่รวม (m²)</th>
+                                <th class="p-2 font-bold text-right">จำนวน (จุด)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="print-table-body">
+                            <!-- Populated via JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 space-y-2 pointer-events-none"></div>
+
+    <!-- Application Logic & Scripts -->
+    <script>
+        // PDF.js worker setup
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        // IndexedDB Configuration
+        const DB_NAME = 'StructuralBOMDB';
+        const DB_VERSION = 1;
+        const STORE_NAME = 'projectState';
+        let db = null;
+
+        // Core Application State
+        let pdfDoc = null;
+        let pdfArrayBuffer = null;
+        let pageNum = 1;
+        let totalPages = 1;
+        let currentImage = null; // Base64 or Image element for raw images
+        let currentImageDataUrl = null;
+        let activeFileName = "blueprint";
+        let activeTool = 'select'; // 'select', 'pan', 'circle', 'rectangle', 'line', 'scale'
+        let autoCalcFromScale = true; // Flag to enable automatic area calculation from canvas scale
+
+        // Scale Calibration State
+        let pixelsPerMeter = 100; // Default scale ratio (100 px = 1 meter)
+
+        // Matrix Pan & Zoom State
+        let zoomScale = 1.0;
+        let panX = 0;
+        let panY = 0;
+        let isPanning = false;
+        let panStartPos = { x: 0, y: 0 };
+
+        // Presets list
+        let tagPresets = [
+            { id: 'p1', name: 'F1', shape: 'circle', color: '#ef4444', w: '1.00', l: '1.00', h: '0.50' },
+            { id: 'p2', name: 'F2', shape: 'rectangle', color: '#22c55e', w: '1.20', l: '1.20', h: '0.60' },
+            { id: 'p3', name: 'C1', shape: 'circle', color: '#3b82f6', w: '0.30', l: '0.30', h: '3.00' },
+            { id: 'p4', name: 'W1', shape: 'line', color: '#a855f7', w: '0.20', l: '5.00', h: '3.00' }
+        ];
+
+        // Active tagging setup
+        let activeTagConfig = {
+            name: 'F1',
+            shape: 'circle',
+            color: '#ef4444',
+            w: '1.00',
+            l: '1.00',
+            h: '0.50'
+        };
+
+        // Placed markers array
+        let placedTags = [];
+        let selectedTagId = null;
+
+        // Mouse interaction state
+        let isDrawing = false;
+        let isDraggingTag = false;
+        let dragOffset = { x: 0, y: 0 };
+        let drawStartPos = { x: 0, y: 0 };
+        let tempShape = null;
+
+        // DOM Elements
+        const pdfCanvas = document.getElementById('pdf-canvas');
+        const pdfCtx = pdfCanvas.getContext('2d');
+        const markerCanvas = document.getElementById('marker-canvas');
+        const markerCtx = markerCanvas.getContext('2d');
+        const canvasContainer = document.getElementById('canvas-container');
+        const canvasWrapper = document.getElementById('canvas-wrapper');
+        const emptyState = document.getElementById('empty-state');
+
+        /** Initialize IndexedDB */
+        function initIndexedDB() {
+            return new Promise((resolve, reject) => {
+                const request = indexedDB.open(DB_NAME, DB_VERSION);
+                request.onupgradeneeded = (e) => {
+                    const database = e.target.result;
+                    if (!database.objectStoreNames.contains(STORE_NAME)) {
+                        database.createObjectStore(STORE_NAME);
+                    }
+                };
+                request.onsuccess = (e) => {
+                    db = e.target.result;
+                    resolve(db);
+                };
+                request.onerror = (e) => {
+                    console.error("IndexedDB error:", e.target.error);
+                    resolve(null);
+                };
+            });
+        }
+
+        /** Save current project state to IndexedDB */
+        async function saveStateToIndexedDB() {
+            if (!db) return;
+            try {
+                const tx = db.transaction(STORE_NAME, 'readwrite');
+                const store = tx.objectStore(STORE_NAME);
+                // Slice pdfArrayBuffer so IndexedDB auto-save doesn't attempt to clone a detached buffer
+                const pdfBufferCopy = (pdfArrayBuffer && pdfArrayBuffer.byteLength > 0) ? pdfArrayBuffer.slice(0) : null;
+                const dataToSave = {
+                    activeFileName,
+                    pageNum,
+                    totalPages,
+                    pixelsPerMeter,
+                    autoCalcFromScale,
+                    tagPresets,
+                    activeTagConfig,
+                    placedTags,
+                    pdfArrayBuffer: pdfBufferCopy,
+                    currentImageDataUrl
+                };
+                store.put(dataToSave, 'currentProject');
+                updateAutoSaveBadge('บันทึกแล้ว');
+            } catch (err) {
+                console.error("Failed auto-save to IndexedDB", err);
+            }
+        }
+
+        /** Load state from IndexedDB */
+        async function loadStateFromIndexedDB() {
+            if (!db) return false;
+            return new Promise((resolve) => {
+                try {
+                    const tx = db.transaction(STORE_NAME, 'readonly');
+                    const store = tx.objectStore(STORE_NAME);
+                    const req = store.get('currentProject');
+                    req.onsuccess = async () => {
+                        const data = req.result;
+                        if (data) {
+                            activeFileName = data.activeFileName || "blueprint";
+                            pageNum = data.pageNum || 1;
+                            pixelsPerMeter = data.pixelsPerMeter || 100;
+                            autoCalcFromScale = data.autoCalcFromScale !== undefined ? data.autoCalcFromScale : true;
+                            tagPresets = data.tagPresets || tagPresets;
+                            activeTagConfig = data.activeTagConfig || activeTagConfig;
+                            placedTags = data.placedTags || [];
+                            pdfArrayBuffer = data.pdfArrayBuffer || null;
+                            currentImageDataUrl = data.currentImageDataUrl || null;
+
+                            updateScaleUIBadges();
+                            renderPresets();
+                            updateActiveTagUI();
+
+                            if (pdfArrayBuffer && pdfArrayBuffer.byteLength > 0) {
+                                // Use slice(0) so worker thread doesn't detach main memory buffer
+                                pdfDoc = await pdfjsLib.getDocument({ data: pdfArrayBuffer.slice(0) }).promise;
+                                totalPages = pdfDoc.numPages;
+                                await renderPage(pageNum);
+                                emptyState.classList.add('hidden');
+                                resolve(true);
+                            } else if (currentImageDataUrl) {
+                                const img = new Image();
+                                img.onload = () => {
+                                    currentImage = img;
+                                    pdfCanvas.width = img.width;
+                                    pdfCanvas.height = img.height;
+                                    markerCanvas.width = img.width;
+                                    markerCanvas.height = img.height;
+                                    pdfCtx.drawImage(img, 0, 0);
+                                    fitToScreen();
+                                    redrawMarkers();
+                                    updateBOMSummary();
+                                    emptyState.classList.add('hidden');
+                                    resolve(true);
+                                };
+                                img.src = currentImageDataUrl;
+                            } else {
+                                resolve(false);
+                            }
+                        } else {
+                            resolve(false);
+                        }
+                    };
+                    req.onerror = () => resolve(false);
+                } catch (e) {
+                    resolve(false);
+                }
+            });
+        }
+
+        function triggerAutoSave() {
+            updateAutoSaveBadge('กำลังบันทึก...');
+            saveStateToIndexedDB();
+        }
+
+        function updateAutoSaveBadge(text) {
+            const badgeText = document.getElementById('auto-save-text');
+            if (badgeText) badgeText.textContent = text;
+        }
+
+        /** Custom Toast Banner */
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgClass = type === 'success' ? 'bg-emerald-600' : type === 'error' ? 'bg-red-600' : 'bg-slate-800';
+            toast.className = `${bgClass} text-white text-xs px-4 py-2.5 rounded-lg shadow-lg flex items-center gap-2 toast-enter pointer-events-auto`;
+            toast.innerHTML = `<i class="fa-solid ${type === 'success' ? 'fa-circle-check' : 'fa-circle-info'}"></i> <span>${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => toast.classList.add('toast-enter-active'), 10);
+            setTimeout(() => {
+                toast.classList.remove('toast-enter-active');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        /** Custom Modal replacement for alert/confirm/prompt */
+        function showModal(options) {
+            return new Promise((resolve) => {
+                const modal = document.getElementById('custom-modal');
+                const titleEl = document.getElementById('modal-title');
+                const msgEl = document.getElementById('modal-message');
+                const inputContainer = document.getElementById('modal-input-container');
+                const inputEl = document.getElementById('modal-input');
+                const btnCancel = document.getElementById('modal-btn-cancel');
+                const btnConfirm = document.getElementById('modal-btn-confirm');
+
+                titleEl.textContent = options.title || 'แจ้งเตือน';
+                msgEl.textContent = options.message || '';
+
+                if (options.showInput) {
+                    inputContainer.classList.remove('hidden');
+                    inputEl.value = options.inputValue || '';
+                    setTimeout(() => inputEl.focus(), 100);
+                } else {
+                    inputContainer.classList.add('hidden');
+                }
+
+                if (options.showCancel) {
+                    btnCancel.classList.remove('hidden');
+                } else {
+                    btnCancel.classList.add('hidden');
+                }
+
+                modal.classList.remove('hidden');
+
+                const cleanup = () => {
+                    modal.classList.add('hidden');
+                    btnConfirm.removeEventListener('click', onConfirm);
+                    btnCancel.removeEventListener('click', onCancel);
+                };
+
+                const onConfirm = () => {
+                    cleanup();
+                    resolve(options.showInput ? inputEl.value : true);
+                };
+
+                const onCancel = () => {
+                    cleanup();
+                    resolve(options.showInput ? null : false);
+                };
+
+                btnConfirm.addEventListener('click', onConfirm);
+                btnCancel.addEventListener('click', onCancel);
+            });
+        }
+
+        /** Update UI Scale Display Badges */
+        function updateScaleUIBadges() {
+            const scaleBadge = document.getElementById('scale-info-badge');
+            const statusScaleText = document.getElementById('status-scale-text');
+            const pxText = `${pixelsPerMeter.toFixed(1)} px`;
+            if (scaleBadge) scaleBadge.textContent = `1m = ${pxText}`;
+            if (statusScaleText) statusScaleText.textContent = `1 m = ${pxText}`;
+        }
+
+        /** Get Canvas coordinates accounting for CSS Pan & Zoom */
+        function getCanvasCoords(e) {
+            const rect = canvasWrapper.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+            const canvasX = (mouseX - panX) / zoomScale;
+            const canvasY = (mouseY - panY) / zoomScale;
+            return { x: canvasX, y: canvasY };
+        }
+
+        /** Update Canvas CSS Transform matrix */
+        function updateTransform() {
+            canvasContainer.style.transform = `translate(${panX}px, ${panY}px) scale(${zoomScale})`;
+            document.getElementById('zoom-level').textContent = `${Math.round(zoomScale * 100)}%`;
+        }
+
+        /** Reset Zoom and Pan */
+        function resetZoom() {
+            zoomScale = 1.0;
+            panX = 0;
+            panY = 0;
+            updateTransform();
+        }
+
+        /** Fit Drawing to Screen Viewport */
+        function fitToScreen() {
+            if (!pdfCanvas.width || !pdfCanvas.height) return;
+            const wrapperW = canvasWrapper.clientWidth;
+            const wrapperH = canvasWrapper.clientHeight;
+            const scaleX = (wrapperW - 40) / pdfCanvas.width;
+            const scaleY = (wrapperH - 40) / pdfCanvas.height;
+            zoomScale = Math.min(scaleX, scaleY, 2.0);
+            panX = (wrapperW - pdfCanvas.width * zoomScale) / 2;
+            panY = (wrapperH - pdfCanvas.height * zoomScale) / 2;
+            updateTransform();
+        }
+
+        /** Compute Shape metrics in meters and sq.m */
+        function computeShapeMetrics(shape) {
+            const ppm = pixelsPerMeter > 0 ? pixelsPerMeter : 100;
+            let realW = parseFloat(shape.w) || 0;
+            let realL = parseFloat(shape.l) || 0;
+            let realH = parseFloat(shape.h) || 0;
+            let area = 0;
+
+            if (shape.shape === 'circle') {
+                const r = shape.radius || 20;
+                const realR = r / ppm;
+                area = Math.PI * Math.pow(realR, 2);
+                if (autoCalcFromScale && isDrawing) {
+                    realW = (realR * 2);
+                    realL = (realR * 2);
+                }
+            } else if (shape.shape === 'rectangle') {
+                const pxW = Math.abs(shape.x2 - shape.x);
+                const pxH = Math.abs(shape.y2 - shape.y);
+                if (autoCalcFromScale && (isDrawing || shape.isAutoScaled)) {
+                    realW = pxW / ppm;
+                    realL = pxH / ppm;
+                }
+                area = realW * realL;
+            } else if (shape.shape === 'line') {
+                const lenPx = Math.hypot(shape.x2 - shape.x, shape.y2 - shape.y);
+                if (autoCalcFromScale && (isDrawing || shape.isAutoScaled)) {
+                    realL = lenPx / ppm;
+                }
+                area = realL * realH;
+            }
+
+            return {
+                w: realW.toFixed(2),
+                l: realL.toFixed(2),
+                h: realH.toFixed(2),
+                area: area
+            };
+        }
+
+        /** Render PDF Page */
+        async function renderPage(num) {
+            if (!pdfDoc) return;
+            pageNum = num;
+            const page = await pdfDoc.getPage(num);
+            const viewport = page.getViewport({ scale: 2.0 });
+
+            pdfCanvas.width = viewport.width;
+            pdfCanvas.height = viewport.height;
+            markerCanvas.width = viewport.width;
+            markerCanvas.height = viewport.height;
+
+            await page.render({ canvasContext: pdfCtx, viewport: viewport }).promise;
+
+            document.getElementById('current-page').textContent = pageNum;
+            document.getElementById('total-pages').textContent = totalPages;
+            document.getElementById('page-controls').classList.remove('hidden');
+
+            fitToScreen();
+            redrawMarkers();
+            updateBOMSummary();
+        }
+
+        /** Load Blueprint File (PDF or Image) */
+        async function loadBlueprintFile(file) {
+            if (!file) return;
+            activeFileName = file.name;
+            const fileType = file.type;
+
+            const reader = new FileReader();
+            if (fileType === 'application/pdf') {
+                reader.onload = async function (e) {
+                    pdfArrayBuffer = e.target.result;
+                    currentImageDataUrl = null;
+                    // Pass a slice to PDF.js so pdfArrayBuffer stays intact in memory
+                    pdfDoc = await pdfjsLib.getDocument({ data: pdfArrayBuffer.slice(0) }).promise;
+                    totalPages = pdfDoc.numPages;
+                    await renderPage(1);
+                    emptyState.classList.add('hidden');
+                    triggerAutoSave();
+                    showToast(`โหลดแบบแปลน PDF สำเร็จ (${totalPages} หน้า)`, 'success');
+                };
+                reader.readAsArrayBuffer(file);
+            } else if (fileType.startsWith('image/')) {
+                reader.onload = function (e) {
+                    currentImageDataUrl = e.target.result;
+                    pdfArrayBuffer = null;
+                    pdfDoc = null;
+                    document.getElementById('page-controls').classList.add('hidden');
+
+                    const img = new Image();
+                    img.onload = function () {
+                        currentImage = img;
+                        pdfCanvas.width = img.width;
+                        pdfCanvas.height = img.height;
+                        markerCanvas.width = img.width;
+                        markerCanvas.height = img.height;
+                        pdfCtx.drawImage(img, 0, 0);
+                        fitToScreen();
+                        redrawMarkers();
+                        updateBOMSummary();
+                        emptyState.classList.add('hidden');
+                        triggerAutoSave();
+                        showToast(`โหลดรูปภาพแบบแปลนสำเร็จ`, 'success');
+                    };
+                    img.src = currentImageDataUrl;
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        /** Find Tag at mouse position */
+        function findTagAtPosition(cx, cy) {
+            for (let i = placedTags.length - 1; i >= 0; i--) {
+                const tag = placedTags[i];
+                if (tag.page !== pageNum) continue;
+
+                if (tag.shape === 'circle') {
+                    const dist = Math.hypot(cx - tag.x, cy - tag.y);
+                    if (dist <= (tag.radius || 20)) return tag;
+                } else if (tag.shape === 'rectangle') {
+                    const minX = Math.min(tag.x, tag.x2);
+                    const maxX = Math.max(tag.x, tag.x2);
+                    const minY = Math.min(tag.y, tag.y2);
+                    const maxY = Math.max(tag.y, tag.y2);
+                    if (cx >= minX && cx <= maxX && cy >= minY && cy <= maxY) return tag;
+                } else if (tag.shape === 'line') {
+                    const minX = Math.min(tag.x, tag.x2) - 10;
+                    const maxX = Math.max(tag.x, tag.x2) + 10;
+                    const minY = Math.min(tag.y, tag.y2) - 10;
+                    const maxY = Math.max(tag.y, tag.y2) + 10;
+                    if (cx >= minX && cx <= maxX && cy >= minY && cy <= maxY) return tag;
+                }
+            }
+            return null;
+        }
+
+        /** Redraw all markers on marker canvas */
+        function redrawMarkers() {
+            markerCtx.clearRect(0, 0, markerCanvas.width, markerCanvas.height);
+
+            let pageCount = 0;
+            placedTags.forEach(tag => {
+                if (tag.page === pageNum) {
+                    pageCount++;
+                    const isSelected = tag.id === selectedTagId;
+                    drawSingleMarker(markerCtx, tag, false, isSelected);
+                }
+            });
+
+            if (tempShape) {
+                drawSingleMarker(markerCtx, tempShape, true, false);
+            }
+
+            document.getElementById('page-mark-count').textContent = pageCount;
+        }
+
+        /** Draw single marker shape */
+        function drawSingleMarker(ctx, tag, isTemp = false, isSelected = false) {
+            ctx.save();
+            ctx.strokeStyle = tag.color || '#ef4444';
+            ctx.fillStyle = tag.color || '#ef4444';
+            ctx.lineWidth = isSelected ? 3 : 2;
+
+            const metrics = computeShapeMetrics(tag);
+
+            if (tag.shape === 'circle') {
+                const r = tag.radius || 20;
+                ctx.beginPath();
+                ctx.arc(tag.x, tag.y, r, 0, 2 * Math.PI);
+                ctx.globalAlpha = 0.25;
+                ctx.fill();
+                ctx.globalAlpha = 1.0;
+                ctx.stroke();
+
+                if (isSelected) {
+                    ctx.setLineDash([4, 4]);
+                    ctx.strokeStyle = '#2563eb';
+                    ctx.beginPath();
+                    ctx.arc(tag.x, tag.y, r + 4, 0, 2 * Math.PI);
+                    ctx.stroke();
+                }
+
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 12px Prompt, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                
+                const labelText = `${tag.name} (${metrics.area.toFixed(2)} m²)`;
+                const textWidth = ctx.measureText(labelText).width;
+                ctx.fillStyle = tag.color;
+                ctx.beginPath();
+                ctx.roundRect(tag.x - textWidth/2 - 6, tag.y - 10, textWidth + 12, 20, 4);
+                ctx.fill();
+
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(labelText, tag.x, tag.y);
+
+            } else if (tag.shape === 'rectangle') {
+                const w = tag.x2 - tag.x;
+                const h = tag.y2 - tag.y;
+
+                ctx.globalAlpha = 0.2;
+                ctx.fillRect(tag.x, tag.y, w, h);
+                ctx.globalAlpha = 1.0;
+                ctx.strokeRect(tag.x, tag.y, w, h);
+
+                if (isSelected) {
+                    ctx.strokeStyle = '#2563eb';
+                    ctx.lineWidth = 2;
+                    ctx.setLineDash([4, 4]);
+                    ctx.strokeRect(tag.x - 3, tag.y - 3, w + 6, h + 6);
+                }
+
+                const centerX = tag.x + w / 2;
+                const centerY = tag.y + h / 2;
+                
+                const labelText = `${tag.name}: ${metrics.w}m x ${metrics.l}m (${metrics.area.toFixed(2)} m²)`;
+                ctx.font = 'bold 11px Prompt, sans-serif';
+                const textWidth = ctx.measureText(labelText).width;
+
+                ctx.fillStyle = tag.color;
+                ctx.beginPath();
+                ctx.roundRect(centerX - textWidth/2 - 6, centerY - 10, textWidth + 12, 20, 4);
+                ctx.fill();
+
+                ctx.fillStyle = '#ffffff';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(labelText, centerX, centerY);
+
+            } else if (tag.shape === 'line' || tag.shape === 'scale') {
+                if (tag.shape === 'scale') {
+                    ctx.strokeStyle = '#d97706';
+                    ctx.lineWidth = 2.5;
+                    ctx.setLineDash([5, 5]);
+                }
+
+                ctx.beginPath();
+                ctx.moveTo(tag.x, tag.y);
+                ctx.lineTo(tag.x2, tag.y2);
+                ctx.stroke();
+
+                const angle = Math.atan2(tag.y2 - tag.y, tag.x2 - tag.x);
+                const tickLen = 8;
+                ctx.beginPath();
+                ctx.moveTo(tag.x - tickLen * Math.sin(angle), tag.y + tickLen * Math.cos(angle));
+                ctx.lineTo(tag.x + tickLen * Math.sin(angle), tag.y - tickLen * Math.cos(angle));
+                ctx.moveTo(tag.x2 - tickLen * Math.sin(angle), tag.y2 + tickLen * Math.cos(angle));
+                ctx.lineTo(tag.x2 + tickLen * Math.sin(angle), tag.y2 - tickLen * Math.cos(angle));
+                ctx.stroke();
+
+                const midX = (tag.x + tag.x2) / 2;
+                const midY = (tag.y + tag.y2) / 2;
+
+                if (tag.shape === 'scale') {
+                    const distPx = Math.hypot(tag.x2 - tag.x, tag.y2 - tag.y);
+                    const labelText = `ตั้งสเกล: ${distPx.toFixed(1)} px`;
+                    ctx.fillStyle = '#d97706';
+                    ctx.font = 'bold 11px Prompt, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'bottom';
+                    ctx.fillText(labelText, midX, midY - 6);
+                } else {
+                    const labelText = `${tag.name}: ยาว ${metrics.l}m (ผนัง ${metrics.area.toFixed(2)} m²)`;
+                    ctx.font = 'bold 11px Prompt, sans-serif';
+                    const textWidth = ctx.measureText(labelText).width;
+
+                    ctx.fillStyle = tag.color;
+                    ctx.beginPath();
+                    ctx.roundRect(midX - textWidth/2 - 6, midY - 18, textWidth + 12, 18, 4);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#ffffff';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(labelText, midX, midY - 9);
+                }
+            }
+
+            ctx.restore();
+        }
+
+        /** Handle Canvas Mouse Down */
+        function handleCanvasMouseDown(e) {
+            if (!pdfDoc && !currentImage) return;
+
+            if (e.button === 1 || activeTool === 'pan') {
+                isPanning = true;
+                panStartPos = { x: e.clientX - panX, y: e.clientY - panY };
+                canvasWrapper.style.cursor = 'grabbing';
+                return;
+            }
+
+            if (e.button !== 0) return;
+            const pos = getCanvasCoords(e);
+
+            if (activeTool === 'scale') {
+                isDrawing = true;
+                drawStartPos = pos;
+                tempShape = { shape: 'scale', x: pos.x, y: pos.y, x2: pos.x, y2: pos.y };
+            } else if (activeTool === 'select') {
+                const hitTag = findTagAtPosition(pos.x, pos.y);
+                if (hitTag) {
+                    selectedTagId = hitTag.id;
+                    isDraggingTag = true;
+                    dragOffset = { x: pos.x - hitTag.x, y: pos.y - hitTag.y };
+                    redrawMarkers();
+                    updateBOMSummary();
+                } else {
+                    selectedTagId = null;
+                    redrawMarkers();
+                    updateBOMSummary();
+                }
+            } else if (activeTool === 'line') {
+                // --- โหมดเส้นตรง: คลิกครั้งที่ 1 เริ่ม, คลิกครั้งที่ 2 จบ ---
+                if (!isDrawing) {
+                    // คลิกครั้งที่ 1: ปักจุดเริ่มต้น และเริ่มวาด
+                    isDrawing = true;
+                    drawStartPos = pos;
+                    tempShape = {
+                        id: 'tag_' + Date.now(),
+                        page: pageNum,
+                        name: activeTagConfig.name,
+                        shape: 'line',
+                        color: activeTagConfig.color,
+                        w: activeTagConfig.w,
+                        l: activeTagConfig.l,
+                        h: activeTagConfig.h,
+                        x: pos.x,
+                        y: pos.y,
+                        x2: pos.x,
+                        y2: pos.y,
+                        radius: 20,
+                        isAutoScaled: autoCalcFromScale
+                    };
+                } else {
+                    // คลิกครั้งที่ 2: วางเส้นตรงลงแปลน
+                    finalizeDrawing();
+                }
+            } else {
+                // วงกลม / สี่เหลี่ยม ยังคงลากค้างวางตามเดิม
+                isDrawing = true;
+                drawStartPos = pos;
+                tempShape = {
+                    id: 'tag_' + Date.now(),
+                    page: pageNum,
+                    name: activeTagConfig.name,
+                    shape: activeTool,
+                    color: activeTagConfig.color,
+                    w: activeTagConfig.w,
+                    l: activeTagConfig.l,
+                    h: activeTagConfig.h,
+                    x: pos.x,
+                    y: pos.y,
+                    x2: pos.x,
+                    y2: pos.y,
+                    radius: 20,
+                    isAutoScaled: autoCalcFromScale
+                };
+            }
+        }
+
+        /** Handle Canvas Mouse Move */
+        function handleCanvasMouseMove(e) {
+            if (isPanning) {
+                panX = e.clientX - panStartPos.x;
+                panY = e.clientY - panStartPos.y;
+                updateTransform();
+                return;
+            }
+
+            const pos = getCanvasCoords(e);
+
+            if (isDraggingTag && selectedTagId) {
+                const tag = placedTags.find(t => t.id === selectedTagId);
+                if (tag) {
+                    const dx = pos.x - dragOffset.x - tag.x;
+                    const dy = pos.y - dragOffset.y - tag.y;
+                    tag.x += dx;
+                    tag.y += dy;
+                    tag.x2 += dx;
+                    tag.y2 += dy;
+                    redrawMarkers();
+                }
+            } else if (isDrawing && tempShape) {
+                tempShape.x2 = pos.x;
+                tempShape.y2 = pos.y;
+                if (tempShape.shape === 'circle') {
+                    tempShape.radius = Math.max(10, Math.hypot(pos.x - tempShape.x, pos.y - tempShape.y));
+                }
+                redrawMarkers();
+            }
+        }
+
+        /** Handle Canvas Mouse Up */
+        async function handleCanvasMouseUp(e) {
+            if (isPanning) {
+                isPanning = false;
+                canvasWrapper.style.cursor = activeTool === 'select' ? 'default' : 'crosshair';
+                return;
+            }
+
+            if (isDraggingTag) {
+                isDraggingTag = false;
+                triggerAutoSave();
+                return;
+            }
+
+            // ถ้าเป็นเครื่องมือเส้นตรง ปล่อยให้คลิกครั้งที่ 2 ใน MouseDown เป็นคนบันทึกแทน
+            if (activeTool === 'line') return;
+
+            if (isDrawing && tempShape) {
+                finalizeDrawing();
+            }
+        }
+
+        /** ฟังก์ชันช่วยสำหรับบันทึกวัตถุเมื่อวาดเสร็จ */
+        async function finalizeDrawing() {
+            if (!tempShape) return;
+            isDrawing = false;
+
+            if (tempShape.shape === 'scale') {
+                const distPx = Math.hypot(tempShape.x2 - tempShape.x, tempShape.y2 - tempShape.y);
+                if (distPx > 10) {
+                    const realMetersStr = await showModal({
+                        title: 'ตั้งสเกลอ้างอิง 1:1',
+                        message: `ระยะเส้นที่วัดได้คือ ${distPx.toFixed(1)} พิกเซล กรุณาระบุความยาวจริงบนหน้างาน (เมตร):`,
+                        showInput: true,
+                        inputValue: '1.00',
+                        showCancel: true
+                    });
+
+                    if (realMetersStr && !isNaN(realMetersStr) && parseFloat(realMetersStr) > 0) {
+                        pixelsPerMeter = distPx / parseFloat(realMetersStr);
+                        updateScaleUIBadges();
+                        triggerAutoSave();
+                        showToast(`ตั้งสเกลสำเร็จ! ${distPx.toFixed(1)} px = ${realMetersStr} ม.`, 'success');
+                    }
+                }
+                tempShape = null;
+                redrawMarkers();
+                return;
+            }
+
+            if (autoCalcFromScale) {
+                const metrics = computeShapeMetrics(tempShape);
+                tempShape.w = metrics.w;
+                tempShape.l = metrics.l;
+                document.getElementById('dim-w-input').value = metrics.w;
+                document.getElementById('dim-l-input').value = metrics.l;
+                activeTagConfig.w = metrics.w;
+                activeTagConfig.l = metrics.l;
+            }
+
+            placedTags.push({ ...tempShape });
+            selectedTagId = tempShape.id;
+            tempShape = null;
+
+            redrawMarkers();
+            updateBOMSummary();
+            renderPresets();
+            triggerAutoSave();
+        }
+
+        /** Handle Mouse Wheel Zoom centered at Cursor */
+        function handleCanvasWheel(e) {
+            e.preventDefault();
+            const rect = canvasWrapper.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            const zoomFactor = e.deltaY < 0 ? 1.15 : 0.85;
+            const newScale = Math.min(Math.max(0.2, zoomScale * zoomFactor), 5.0);
+
+            panX = mouseX - (mouseX - panX) * (newScale / zoomScale);
+            panY = mouseY - (mouseY - panY) * (newScale / zoomScale);
+            zoomScale = newScale;
+
+            updateTransform();
+        }
+
+        /** Update BOM Summary Table and Placed Tags List */
+        function updateBOMSummary() {
+            const tableBody = document.getElementById('bom-table-body');
+            const emptyMsg = document.getElementById('bom-empty-msg');
+            const itemsList = document.getElementById('placed-tags-list');
+            const totalCountEl = document.getElementById('total-bom-count');
+            const totalItemsCount = document.getElementById('total-items-count');
+            const totalRectAreaEl = document.getElementById('total-bom-rect-area');
+            const totalLineAreaEl = document.getElementById('total-bom-line-area');
+
+            tableBody.innerHTML = '';
+            itemsList.innerHTML = '';
+
+            if (placedTags.length === 0) {
+                emptyMsg.classList.remove('hidden');
+                totalCountEl.textContent = '0';
+                totalItemsCount.textContent = '0';
+                totalRectAreaEl.textContent = '0.00 m²';
+                totalLineAreaEl.textContent = '0.00 m²';
+                return;
+            }
+
+            emptyMsg.classList.add('hidden');
+
+            const summaryMap = {};
+            let totalRectArea = 0;
+            let totalLineArea = 0;
+
+            placedTags.forEach(tag => {
+                const key = `${tag.name}_${tag.shape}_${tag.w}_${tag.l}_${tag.h}`;
+                const metrics = computeShapeMetrics(tag);
+
+                if (tag.shape === 'rectangle' || tag.shape === 'circle') {
+                    totalRectArea += metrics.area;
+                } else if (tag.shape === 'line') {
+                    totalLineArea += metrics.area;
+                }
+
+                if (!summaryMap[key]) {
+                    summaryMap[key] = {
+                        name: tag.name,
+                        shape: tag.shape,
+                        color: tag.color,
+                        w: metrics.w,
+                        l: metrics.l,
+                        h: metrics.h,
+                        totalArea: 0,
+                        count: 0
+                    };
+                }
+                summaryMap[key].count += 1;
+                summaryMap[key].totalArea += metrics.area;
+            });
+
+            Object.values(summaryMap).forEach(item => {
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50 transition border-b border-slate-100';
+
+                const shapeIcon = item.shape === 'circle' ? 'fa-circle' : item.shape === 'rectangle' ? 'fa-square' : 'fa-slash';
+                const shapeText = item.shape === 'circle' ? 'วงกลม' : item.shape === 'rectangle' ? 'สี่เหลี่ยม' : 'เส้นตรง';
+
+                tr.innerHTML = `
+                    <td class="py-2 font-bold flex items-center gap-1.5">
+                        <span class="w-2.5 h-2.5 rounded-full inline-block shrink-0" style="background-color: ${item.color}"></span>
+                        <span>${item.name}</span>
+                    </td>
+                    <td class="py-2 text-slate-600"><i class="fa-regular ${shapeIcon} text-[10px] mr-1"></i>${shapeText}</td>
+                    <td class="py-2 font-mono text-[11px] text-slate-600">${item.w} x ${item.l} x ${item.h}</td>
+                    <td class="py-2 font-mono text-right font-bold text-slate-700">${item.totalArea.toFixed(2)} m²</td>
+                    <td class="py-2 text-right font-bold text-blue-600">${item.count}</td>
+                `;
+                tableBody.appendChild(tr);
+            });
+
+            totalRectAreaEl.textContent = `${totalRectArea.toFixed(2)} m²`;
+            totalLineAreaEl.textContent = `${totalLineArea.toFixed(2)} m²`;
+            totalCountEl.textContent = placedTags.length;
+            totalItemsCount.textContent = placedTags.length;
+
+            placedTags.forEach((tag, idx) => {
+                const metrics = computeShapeMetrics(tag);
+                const itemDiv = document.createElement('div');
+                itemDiv.className = `flex items-center justify-between p-1.5 rounded text-xs border ${tag.id === selectedTagId ? 'bg-blue-50 border-blue-300' : 'bg-white border-slate-200'} hover:border-slate-300 transition cursor-pointer`;
+                
+                itemDiv.innerHTML = `
+                    <div class="flex items-center gap-2 overflow-hidden">
+                        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${tag.color}"></span>
+                        <span class="font-bold text-slate-800 shrink-0">#${idx + 1} ${tag.name}</span>
+                        <span class="text-[10px] text-slate-500 truncate">(หน้า ${tag.page} - ${metrics.area.toFixed(2)} m²)</span>
+                    </div>
+                    <button class="btn-del-tag text-red-500 hover:text-red-700 px-1 py-0.5 rounded" data-id="${tag.id}" title="ลบมาร์กนี้">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                `;
+
+                itemDiv.addEventListener('click', (e) => {
+                    if (e.target.closest('.btn-del-tag')) return;
+                    selectedTagId = tag.id;
+                    if (tag.page !== pageNum && pdfDoc) {
+                        renderPage(tag.page);
+                    } else {
+                        redrawMarkers();
+                        updateBOMSummary();
+                    }
+                });
+
+                itemDiv.querySelector('.btn-del-tag').addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    placedTags = placedTags.filter(t => t.id !== tag.id);
+                    if (selectedTagId === tag.id) selectedTagId = null;
+                    redrawMarkers();
+                    updateBOMSummary();
+                    triggerAutoSave();
+                });
+
+                itemsList.appendChild(itemDiv);
+            });
+        }
+
+        /** Render Tag Presets */
+        function renderPresets() {
+            const listContainer = document.getElementById('presets-list');
+            listContainer.innerHTML = '';
+
+            tagPresets.forEach(preset => {
+                const btn = document.createElement('div');
+                btn.className = `p-2 rounded-lg border flex items-center justify-between cursor-pointer hover:shadow-sm transition ${activeTagConfig.name === preset.name ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200 bg-white'}`;
+                
+                const shapeIcon = preset.shape === 'circle' ? 'fa-circle' : preset.shape === 'rectangle' ? 'fa-square' : 'fa-slash';
+
+                btn.innerHTML = `
+                    <div class="flex items-center gap-2">
+                        <span class="w-3.5 h-3.5 rounded-full shrink-0 shadow-sm" style="background-color: ${preset.color}"></span>
+                        <div>
+                            <div class="font-bold text-xs text-slate-800 flex items-center gap-1">
+                                <span>${preset.name}</span>
+                                <i class="fa-regular ${shapeIcon} text-[10px] text-slate-400"></i>
+                            </div>
+                            <div class="text-[10px] text-slate-500 font-mono">${preset.w} x ${preset.l} x ${preset.h} m</div>
+                        </div>
+                    </div>
+                    <button class="btn-del-preset text-slate-300 hover:text-red-500 p-1" data-id="${preset.id}">
+                        <i class="fa-solid fa-trash-can text-[11px]"></i>
+                    </button>
+                `;
+
+                btn.addEventListener('click', (e) => {
+                    if (e.target.closest('.btn-del-preset')) return;
+                    activeTagConfig = { ...preset };
+                    updateActiveTagUI();
+                    setTool(preset.shape);
+                });
+
+                btn.querySelector('.btn-del-preset').addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    tagPresets = tagPresets.filter(p => p.id !== preset.id);
+                    renderPresets();
+                    triggerAutoSave();
+                });
+
+                listContainer.appendChild(btn);
+            });
+        }
+
+        /** Update Active Tag inputs from config */
+        function updateActiveTagUI() {
+            document.getElementById('tag-name-input').value = activeTagConfig.name;
+            document.getElementById('tag-color-input').value = activeTagConfig.color;
+            document.getElementById('tag-color-hex').value = activeTagConfig.color;
+            document.getElementById('dim-w-input').value = activeTagConfig.w;
+            document.getElementById('dim-l-input').value = activeTagConfig.l;
+            document.getElementById('dim-h-input').value = activeTagConfig.h;
+            document.getElementById('active-tag-preview').style.backgroundColor = activeTagConfig.color;
+        }
+
+        /** Switch Active Tool */
+        function setTool(toolName) {
+            activeTool = toolName;
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                if (btn.dataset.tool === toolName) {
+                    btn.classList.add('active', 'bg-blue-50', 'border-blue-500', 'text-blue-700');
+                    btn.classList.remove('bg-white', 'border-slate-200', 'text-slate-700');
+                } else {
+                    btn.classList.remove('active', 'bg-blue-50', 'border-blue-500', 'text-blue-700');
+                    btn.classList.add('bg-white', 'border-slate-200', 'text-slate-700');
+                }
+            });
+
+            const statusEl = document.getElementById('tool-status');
+            const toolNames = {
+                select: '<i class="fa-solid fa-hand-pointer text-blue-400"></i> โหมด: เลือก/ย้ายวัตถุ',
+                pan: '<i class="fa-solid fa-up-down-left-right text-blue-400"></i> โหมด: เลื่อนมุมมอง (Pan)',
+                circle: '<i class="fa-regular fa-circle text-blue-400"></i> โหมด: มาร์กวงกลม',
+                rectangle: '<i class="fa-regular fa-square text-blue-400"></i> โหมด: มาร์กสี่เหลี่ยม',
+                line: '<i class="fa-solid fa-slash text-blue-400"></i> โหมด: มาร์กเส้นตรง',
+                scale: '<i class="fa-solid fa-ruler-combined text-amber-400"></i> โหมด: วัดอ้างอิงตั้งสเกล'
+            };
+            statusEl.innerHTML = toolNames[toolName] || 'โหมดปกติ';
+
+            if (toolName === 'pan') {
+                canvasWrapper.style.cursor = 'grab';
+            } else if (toolName === 'select') {
+                canvasWrapper.style.cursor = 'default';
+            } else {
+                canvasWrapper.style.cursor = 'crosshair';
+            }
+        }
+
+        /** Save Full Project JSON */
+        function saveProjectJSON() {
+            const pdfBufferCopy = (pdfArrayBuffer && pdfArrayBuffer.byteLength > 0) ? Array.from(new Uint8Array(pdfArrayBuffer.slice(0))) : null;
+            const projectData = {
+                version: '1.0',
+                activeFileName,
+                pageNum,
+                totalPages,
+                pixelsPerMeter,
+                autoCalcFromScale,
+                tagPresets,
+                activeTagConfig,
+                placedTags,
+                pdfArrayBuffer: pdfBufferCopy,
+                currentImageDataUrl
+            };
+
+            const jsonStr = JSON.stringify(projectData);
+            const blob = new Blob([jsonStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${activeFileName.replace(/\.[^/.]+$/, "")}_project.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('บันทึกไฟล์โครงการ (.json) สำเร็จ', 'success');
+        }
+
+        /** Load Project JSON */
+        function loadProjectJSON(file) {
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = async function (e) {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    activeFileName = data.activeFileName || "blueprint";
+                    pageNum = data.pageNum || 1;
+                    pixelsPerMeter = data.pixelsPerMeter || 100;
+                    autoCalcFromScale = data.autoCalcFromScale !== undefined ? data.autoCalcFromScale : true;
+                    tagPresets = data.tagPresets || tagPresets;
+                    activeTagConfig = data.activeTagConfig || activeTagConfig;
+                    placedTags = data.placedTags || [];
+                    currentImageDataUrl = data.currentImageDataUrl || null;
+
+                    if (data.pdfArrayBuffer) {
+                        pdfArrayBuffer = new Uint8Array(data.pdfArrayBuffer).buffer;
+                        // Use slice(0) to prevent detachment
+                        pdfDoc = await pdfjsLib.getDocument({ data: pdfArrayBuffer.slice(0) }).promise;
+                        totalPages = pdfDoc.numPages;
+                        await renderPage(pageNum);
+                    } else if (currentImageDataUrl) {
+                        pdfDoc = null;
+                        pdfArrayBuffer = null;
+                        const img = new Image();
+                        img.onload = () => {
+                            currentImage = img;
+                            pdfCanvas.width = img.width;
+                            pdfCanvas.height = img.height;
+                            markerCanvas.width = img.width;
+                            markerCanvas.height = img.height;
+                            pdfCtx.drawImage(img, 0, 0);
+                            fitToScreen();
+                            redrawMarkers();
+                            updateBOMSummary();
+                        };
+                        img.src = currentImageDataUrl;
+                    }
+
+                    updateScaleUIBadges();
+                    renderPresets();
+                    updateActiveTagUI();
+                    emptyState.classList.add('hidden');
+                    triggerAutoSave();
+                    showToast('เปิดโครงการ (.json) เรียบร้อยแล้ว', 'success');
+                } catch (err) {
+                    showToast('รูปแบบไฟล์โครงการไม่ถูกต้อง', 'error');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        /** Export to Excel (.xlsx) */
+        function exportToExcel() {
+            if (placedTags.length === 0) {
+                showToast('ไม่มีข้อมูลมาร์กสำหรับส่งออก Excel', 'error');
+                return;
+            }
+
+            const excelRows = [];
+            let totalRectArea = 0;
+            let totalLineArea = 0;
+
+            const summaryMap = {};
+            placedTags.forEach(tag => {
+                const key = `${tag.name}_${tag.shape}_${tag.w}_${tag.l}_${tag.h}`;
+                const metrics = computeShapeMetrics(tag);
+
+                if (tag.shape === 'rectangle' || tag.shape === 'circle') {
+                    totalRectArea += metrics.area;
+                } else if (tag.shape === 'line') {
+                    totalLineArea += metrics.area;
+                }
+
+                if (!summaryMap[key]) {
+                    summaryMap[key] = {
+                        name: tag.name,
+                        shape: tag.shape === 'circle' ? 'วงกลม' : tag.shape === 'rectangle' ? 'สี่เหลี่ยม' : 'เส้นตรง',
+                        w: metrics.w,
+                        l: metrics.l,
+                        h: metrics.h,
+                        totalArea: 0,
+                        count: 0
+                    };
+                }
+                summaryMap[key].count += 1;
+                summaryMap[key].totalArea += metrics.area;
+            });
+
+            Object.values(summaryMap).forEach((item, idx) => {
+                excelRows.push({
+                    'ลำดับ': idx + 1,
+                    'รหัสแท๊ก': item.name,
+                    'รูปทรง': item.shape,
+                    'ความกว้าง (m)': item.w,
+                    'ความยาว (m)': item.l,
+                    'ความสูง/ลึก (m)': item.h,
+                    'พื้นที่รวม (m²)': item.totalArea.toFixed(2),
+                    'จำนวน (จุด)': item.count
+                });
+            });
+
+            excelRows.push({});
+            excelRows.push({ 'รหัสแท๊ก': 'รวมพื้นที่สี่เหลี่ยมทั้งหมด (m²)', 'พื้นที่รวม (m²)': totalRectArea.toFixed(2) });
+            excelRows.push({ 'รหัสแท๊ก': 'รวมพื้นที่ผนัง/เส้นตรงทั้งหมด (m²)', 'พื้นที่รวม (m²)': totalLineArea.toFixed(2) });
+            excelRows.push({ 'รหัสแท๊ก': 'รวมจำนวนมาร์กทั้งหมด (จุด)', 'จำนวน (จุด)': placedTags.length });
+
+            const worksheet = XLSX.utils.json_to_sheet(excelRows);
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, "BOM Summary");
+            XLSX.writeFile(workbook, `BOM_Summary_${activeFileName.replace(/\.[^/.]+$/, "")}.xlsx`);
+            showToast('ส่งออกไฟล์ Excel เรียบร้อยแล้ว', 'success');
+        }
+
+        /** Open Print Preview Modal */
+        function openPrintModal() {
+            if (!pdfCanvas.width || !pdfCanvas.height) {
+                showToast('กรุณาเปิดแบบแปลนก่อนพิมพ์', 'error');
+                return;
+            }
+
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = pdfCanvas.width;
+            tempCanvas.height = pdfCanvas.height;
+            const tCtx = tempCanvas.getContext('2d');
+
+            tCtx.drawImage(pdfCanvas, 0, 0);
+            tCtx.drawImage(markerCanvas, 0, 0);
+
+            document.getElementById('print-canvas-img').src = tempCanvas.toDataURL('image/png');
+            document.getElementById('print-date').textContent = new Date().toLocaleDateString('th-TH');
+            document.getElementById('print-filename').textContent = activeFileName;
+
+            const printTableBody = document.getElementById('print-table-body');
+            printTableBody.innerHTML = '';
+
+            const summaryMap = {};
+            placedTags.forEach(tag => {
+                const key = `${tag.name}_${tag.shape}_${tag.w}_${tag.l}_${tag.h}`;
+                const metrics = computeShapeMetrics(tag);
+                if (!summaryMap[key]) {
+                    summaryMap[key] = {
+                        name: tag.name,
+                        shape: tag.shape === 'circle' ? 'วงกลม' : tag.shape === 'rectangle' ? 'สี่เหลี่ยม' : 'เส้นตรง',
+                        w: metrics.w,
+                        l: metrics.l,
+                        h: metrics.h,
+                        totalArea: 0,
+                        count: 0
+                    };
+                }
+                summaryMap[key].count += 1;
+                summaryMap[key].totalArea += metrics.area;
+            });
+
+            Object.values(summaryMap).forEach((item, idx) => {
+                const tr = document.createElement('tr');
+                tr.className = 'border-b border-slate-200';
+                tr.innerHTML = `
+                    <td class="p-2 border-r border-slate-200 text-center">${idx + 1}</td>
+                    <td class="p-2 border-r border-slate-200 font-bold">${item.name}</td>
+                    <td class="p-2 border-r border-slate-200">${item.shape}</td>
+                    <td class="p-2 border-r border-slate-200 font-mono">${item.w} x ${item.l} x ${item.h}</td>
+                    <td class="p-2 border-r border-slate-200 text-right font-mono font-bold">${item.totalArea.toFixed(2)} m²</td>
+                    <td class="p-2 text-right font-bold text-blue-600">${item.count}</td>
+                `;
+                printTableBody.appendChild(tr);
+            });
+
+            document.getElementById('print-modal').classList.remove('hidden');
+        }
+
+        /** Main Setup Event Listeners function */
+        function setupEventListeners() {
+            // Document File Input listeners
+            const fileInput = document.getElementById('file-input');
+            const emptyFileInput = document.getElementById('empty-file-input');
+            const projectFileInput = document.getElementById('project-file-input');
+            const emptyProjectInput = document.getElementById('empty-project-input');
+
+            if (fileInput) fileInput.addEventListener('change', (e) => loadBlueprintFile(e.target.files[0]));
+            if (emptyFileInput) emptyFileInput.addEventListener('change', (e) => loadBlueprintFile(e.target.files[0]));
+            if (projectFileInput) projectFileInput.addEventListener('change', (e) => loadProjectJSON(e.target.files[0]));
+            if (emptyProjectInput) emptyProjectInput.addEventListener('change', (e) => loadProjectJSON(e.target.files[0]));
+
+            // Save Project Button
+            document.getElementById('btn-save-project').addEventListener('click', saveProjectJSON);
+
+            // PDF Page Navigation Controls
+            document.getElementById('btn-prev-page').addEventListener('click', () => {
+                if (pageNum > 1) renderPage(pageNum - 1);
+            });
+            document.getElementById('btn-next-page').addEventListener('click', () => {
+                if (pageNum < totalPages) renderPage(pageNum + 1);
+            });
+
+            // Zoom Viewport Controls
+            document.getElementById('btn-zoom-in').addEventListener('click', () => {
+                zoomScale = Math.min(zoomScale * 1.2, 5.0);
+                updateTransform();
+            });
+            document.getElementById('btn-zoom-out').addEventListener('click', () => {
+                zoomScale = Math.max(zoomScale * 0.8, 0.2);
+                updateTransform();
+            });
+            document.getElementById('btn-zoom-fit').addEventListener('click', fitToScreen);
+            document.getElementById('btn-zoom-reset').addEventListener('click', resetZoom);
+
+            // Drawing Tool Selectors
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                btn.addEventListener('click', () => setTool(btn.dataset.tool));
+            });
+
+            // Active Tag Settings Inputs
+            document.getElementById('tag-name-input').addEventListener('input', (e) => {
+                activeTagConfig.name = e.target.value;
+            });
+
+            const colorInput = document.getElementById('tag-color-input');
+            const colorHex = document.getElementById('tag-color-hex');
+            colorInput.addEventListener('input', (e) => {
+                activeTagConfig.color = e.target.value;
+                colorHex.value = e.target.value;
+                document.getElementById('active-tag-preview').style.backgroundColor = e.target.value;
+            });
+            colorHex.addEventListener('change', (e) => {
+                activeTagConfig.color = e.target.value;
+                colorInput.value = e.target.value;
+                document.getElementById('active-tag-preview').style.backgroundColor = e.target.value;
+            });
+
+            ['dim-w-input', 'dim-l-input', 'dim-h-input'].forEach(id => {
+                document.getElementById(id).addEventListener('input', () => {
+                    activeTagConfig.w = document.getElementById('dim-w-input').value;
+                    activeTagConfig.l = document.getElementById('dim-l-input').value;
+                    activeTagConfig.h = document.getElementById('dim-h-input').value;
+                });
+            });
+
+            // Auto Calculation Toggle
+            const autoCalcToggle = document.getElementById('auto-calc-toggle');
+            const dimHint = document.getElementById('dim-calc-hint');
+            if (autoCalcToggle) {
+                autoCalcToggle.addEventListener('change', (e) => {
+                    autoCalcFromScale = e.target.checked;
+                    if (dimHint) {
+                        dimHint.textContent = autoCalcFromScale
+                            ? '* ขนาด กว้าง x ยาว จะถูกคำนวณอัตโนมัติจากการลากรูปทรง'
+                            : '* โหมดกำหนดขนาดเองจากตัวเลขด้านบน';
+                    }
+                    showToast(autoCalcFromScale ? 'เปิดระบบคำนวณพื้นที่อัตโนมัติ' : 'ปิดระบบคำนวณพื้นที่อัตโนมัติ', 'info');
+                });
+            }
+
+            // Presets Add Button
+            document.getElementById('btn-add-preset').addEventListener('click', () => {
+                const newPreset = {
+                    id: 'p_' + Date.now(),
+                    name: activeTagConfig.name,
+                    shape: activeTagConfig.shape || activeTool,
+                    color: activeTagConfig.color,
+                    w: activeTagConfig.w,
+                    l: activeTagConfig.l,
+                    h: activeTagConfig.h
+                };
+                tagPresets.push(newPreset);
+                renderPresets();
+                triggerAutoSave();
+                showToast(`เพิ่มแม่แบบ ${newPreset.name} เรียบร้อย`, 'success');
+            });
+
+            // Clear All Tags Button
+            document.getElementById('btn-clear-all').addEventListener('click', async () => {
+                const confirmClear = await showModal({
+                    title: 'ยืนยันการล้างข้อมูล',
+                    message: 'คุณต้องการลบรายการมาร์กทั้งหมดบนแบบแปลนใช่หรือไม่?',
+                    showCancel: true
+                });
+                if (confirmClear) {
+                    placedTags = [];
+                    selectedTagId = null;
+                    redrawMarkers();
+                    updateBOMSummary();
+                    triggerAutoSave();
+                    showToast('ลบรายการมาร์กทั้งหมดเรียบร้อยแล้ว', 'info');
+                }
+            });
+
+            // Export Actions
+            document.getElementById('btn-export-excel').addEventListener('click', exportToExcel);
+            document.getElementById('btn-export-pdf').addEventListener('click', openPrintModal);
+            document.getElementById('btn-close-print-modal').addEventListener('click', () => {
+                document.getElementById('print-modal').classList.add('hidden');
+            });
+            document.getElementById('btn-do-print').addEventListener('click', () => window.print());
+
+            // Canvas Mouse Events
+            canvasWrapper.addEventListener('mousedown', handleCanvasMouseDown);
+            window.addEventListener('mousemove', handleCanvasMouseMove);
+            window.addEventListener('mouseup', handleCanvasMouseUp);
+            canvasWrapper.addEventListener('wheel', handleCanvasWheel, { passive: false });
+
+            // Keyboard Shortcuts
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'Delete' || e.key === 'Backspace') {
+                    if (selectedTagId && document.activeElement.tagName !== 'INPUT') {
+                        placedTags = placedTags.filter(t => t.id !== selectedTagId);
+                        selectedTagId = null;
+                        redrawMarkers();
+                        updateBOMSummary();
+                        triggerAutoSave();
+                    }
+                }
+            });
+        }
+
+        // Application Startup Initialization
+        window.addEventListener('load', async () => {
+            setupEventListeners();
+            updateScaleUIBadges();
+            await initIndexedDB();
+            const restored = await loadStateFromIndexedDB();
+            if (!restored) {
+                renderPresets();
+                updateActiveTagUI();
+            }
+        });
+    </script>
+</body>
+</html>
